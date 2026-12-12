@@ -246,7 +246,13 @@ final class StatusBarStore {
         cfg.time = StatusBarConfig.liveTimeText()
         let data = FacetStatusBarOverrideData(cfg.toNative())
         try Hotd0g.writeCreating(file, data)
-        return cfg.time
+        // The file alone only takes effect at respring (device-verified
+        // 2026-12-12: per-second rewrites froze). Also post through the
+        // private UIStatusBarServer API, which updates SpringBoard live
+        // where the OS permits it.
+        var postError: NSString?
+        let posted = FacetPostLiveTimeOverride(cfg.time, &postError)
+        return posted ? cfg.time : "\(cfg.time) (post failed: \(postError ?? "unknown"))"
     }
 
     /// Write a config back as-is (used to unfreeze the clock when live
