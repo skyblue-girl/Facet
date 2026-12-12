@@ -31,6 +31,14 @@ typedef struct {
 /// nothing (i.e. clears Facet's changes).
 NSData *FacetStatusBarOverrideData(FacetStatusBarConfig config);
 
+/// Experiment: post a live time override through the private
+/// UIStatusBarServer API, which (where permitted) updates SpringBoard
+/// immediately instead of waiting for a respring to re-read the file.
+/// Returns YES if the call was made; NO with an error string otherwise.
+/// iOS 17+ is reported to restrict this API to SpringBoard itself, so on
+/// a stock device this may be a no-op — that is what we are testing.
+BOOL FacetPostLiveTimeOverride(NSString *timeText, NSString * _Nullable * _Nullable errorOut);
+
 /// Size of the native struct, for sanity checks / diagnostics.
 size_t FacetStatusBarOverrideDataSize(void);
 
