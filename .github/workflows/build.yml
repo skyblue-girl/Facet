@@ -55,6 +55,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
 
+          # Ad-hoc sign with Facet.entitlements embedded so re-signing tools
+          # that preserve entitlements keep com.apple.UIKit.status-bar-override-allow.
+          codesign --force --sign - --entitlements Facet.entitlements "$RUNNER_TEMP/build/Facet.app"
+          codesign -d --entitlements :- "$RUNNER_TEMP/build/Facet.app" || true
+
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$RUNNER_TEMP/build/Facet.app" "$RUNNER_TEMP/ipa/Payload/"
           IPA_PATH="$RUNNER_TEMP/Facet_${VERSION}.ipa"
