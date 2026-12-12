@@ -53,6 +53,20 @@ struct StatusBarTool: View {
                 if model.config.timeOn {
                     TextField(L("Clock text"), text: $model.config.time)
                 }
+                Toggle(L("Live seconds (experimental)"), isOn: Binding(
+                    get: { model.config.liveSecondsOn },
+                    set: { model.setLiveSeconds($0) }
+                ))
+                .disabled(model.usesArchive)
+                if model.config.liveSecondsOn {
+                    LabeledContent(L("Last written"), value: model.liveLastText.isEmpty ? "—" : model.liveLastText)
+                    LabeledContent(L("Writes"), value: "\(model.liveWriteCount)")
+                    if let error = model.liveLastError {
+                        Text(error).foregroundStyle(.red)
+                    }
+                }
+            } footer: {
+                Text(L("Live seconds rewrites the status bar clock as HH:mm:ss every second, kept alive in the background by silent audio. First enable it, Refresh SpringBoard once, reopen Facet, then go Home: if the seconds keep ticking, SpringBoard re-reads the file live; if frozen, it only reads it at respring."))
             }
 
             Section {
