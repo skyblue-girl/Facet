@@ -256,3 +256,9 @@
 "Network type" = "网络制式";
 "Satellite" = "卫星";
 "Hide Bluetooth" = "隐藏蓝牙图标";
+
+"Live seconds (experimental)" = "实时秒表（实验）";
+"Last written" = "最近写入";
+"Writes" = "已写入次数";
+"Live seconds needs the classic statusBarOverrides file, which iOS 27 no longer reads." = "实时秒表需要经典的 statusBarOverrides 文件，iOS 27 已不再读取它。";
+"Live seconds rewrites the status bar clock as HH:mm:ss every second, kept alive in the background by silent audio. First enable it, Refresh SpringBoard once, reopen Facet, then go Home: if the seconds keep ticking, SpringBoard re-reads the file live; if frozen, it only reads it at respring." = "实时秒表每秒把状态栏时钟重写为 HH:mm:ss，后台靠静音音频保活。首次开启后先刷新一次 SpringBoard，再打开 Facet 回到桌面：如果秒在走，说明 SpringBoard 会实时重读文件；如果冻住，说明它只在刷新时读一次。";
