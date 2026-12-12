@@ -5,6 +5,8 @@
 
 #import "StatusBar.h"
 #import <string.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 // Layout from leminlimez/Nugget (src/cpp/status_setter.cpp), GPL-3.0.
 struct StatusBarRawData {
@@ -158,6 +160,40 @@ NSData *FacetStatusBarOverrideData(FacetStatusBarConfig config) {
     }
 
     return [NSData dataWithBytes:&data length:sizeof(data)];
+}
+
+BOOL FacetPostLiveTimeOverride(NSString *timeText, NSString **errorOut) {
+    @try {
+        Class server = NSClassFromString(@"UIStatusBarServer");
+        if (!server) {
+            if (errorOut) *errorOut = @"UIStatusBarServer class not found";
+            return NO;
+        }
+        SEL getSel = NSSelectorFromString(@"getStatusBarOverrideData");
+        SEL postSel = NSSelectorFromString(@"postStatusBarOverrideData:");
+        if (![server respondsToSelector:getSel] || ![server respondsToSelector:postSel]) {
+            if (errorOut) *errorOut = @"UIStatusBarServer selectors missing";
+            return NO;
+        }
+        typedef struct StatusBarOverrideData *(*GetFn)(id, SEL);
+        typedef void (*PostFn)(id, SEL, struct StatusBarOverrideData *);
+        struct StatusBarOverrideData *data =
+            ((GetFn)objc_msgSend)(server, getSel);
+        static struct StatusBarOverrideData fallback;
+        if (!data) {
+            memset(&fallback, 0, sizeof(fallback));
+            data = &fallback;
+        }
+        data->overrideTimeString = 1;
+        const char *utf8 = timeText.UTF8String ?: "";
+        strlcpy(data->values.timeString, utf8, sizeof(data->values.timeString));
+        strlcpy(data->values.shortTimeString, utf8, sizeof(data->values.shortTimeString));
+        ((PostFn)objc_msgSend)(server, postSel, data);
+        return YES;
+    } @catch (NSException *e) {
+        if (errorOut) *errorOut = [NSString stringWithFormat:@"%@: %@", e.name, e.reason ?: @""];
+        return NO;
+    }
 }
 
 size_t FacetStatusBarOverrideDataSize(void) {
