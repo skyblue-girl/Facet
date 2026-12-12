@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import AVFoundation
 
 enum StatusBarStoreError: LocalizedError {
     case lease(String)
@@ -32,6 +33,8 @@ struct StatusBarConfig: Equatable, Codable {
     var secondaryCarrier = ""
     var timeOn = false
     var time = ""
+    /// Experimental: rewrite the clock text as HH:mm:ss every second.
+    var liveSecondsOn = false
     var batteryOn = false
     var battery = 100
     var gsmOn = false
@@ -61,6 +64,7 @@ struct StatusBarConfig: Equatable, Codable {
         secondaryCarrier = try c.decodeIfPresent(String.self, forKey: .secondaryCarrier) ?? ""
         timeOn = try c.decodeIfPresent(Bool.self, forKey: .timeOn) ?? false
         time = try c.decodeIfPresent(String.self, forKey: .time) ?? ""
+        liveSecondsOn = try c.decodeIfPresent(Bool.self, forKey: .liveSecondsOn) ?? false
         batteryOn = try c.decodeIfPresent(Bool.self, forKey: .batteryOn) ?? false
         battery = try c.decodeIfPresent(Int.self, forKey: .battery) ?? 100
         gsmOn = try c.decodeIfPresent(Bool.self, forKey: .gsmOn) ?? false
@@ -108,11 +112,17 @@ struct StatusBarConfig: Equatable, Codable {
             && !carrierOn && !secondaryCarrierOn && !timeOn && !breadcrumbOn
     }
 
+    /// Current time as HH:mm:ss (24-hour), for the live-seconds experiment.
+    static func liveTimeText(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
+        return String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+
     func toNative() -> FacetStatusBarConfig {
         var c = FacetStatusBarConfig()
         c.overrideCarrier = carrierOn ? 1 : 0
         c.overrideSecondaryCarrier = secondaryCarrierOn ? 1 : 0
-        c.overrideTime = timeOn ? 1 : 0
+        c.overrideTime = (timeOn || liveSecondsOn) ? 1 : 0
         c.overrideBattery = batteryOn ? 1 : 0
         c.batteryCapacity = Int32(battery)
         c.overrideGSMBars = gsmOn ? 1 : 0
@@ -124,7 +134,7 @@ struct StatusBarConfig: Equatable, Codable {
         c.overrideBreadcrumb = breadcrumbOn ? 1 : 0
         setCString(carrier, into: &c.carrier)
         setCString(secondaryCarrier, into: &c.secondaryCarrier)
-        setCString(time, into: &c.timeText)
+        setCString(liveSecondsOn ? StatusBarConfig.liveTimeText() : time, into: &c.timeText)
         setCString(breadcrumb, into: &c.breadcrumb)
         return c
     }
@@ -224,6 +234,29 @@ final class StatusBarStore {
         }
     }
 
+    /// One live-seconds tick: rewrite statusBarOverrides with the current
+    /// HH:mm:ss. No readback verification (that doubles the lease traffic);
+    /// returns the text written. Classic struct route only — the iOS 27
+    /// archive has no clock field.
+    func writeLiveSeconds(_ config: StatusBarConfig) throws -> String {
+        try backupOriginalIfNeeded { _ in }
+        var cfg = config
+        cfg.liveSecondsOn = false
+        cfg.timeOn = true
+        cfg.time = StatusBarConfig.liveTimeText()
+        let data = FacetStatusBarOverrideData(cfg.toNative())
+        try Hotd0g.writeCreating(file, data)
+        return cfg.time
+    }
+
+    /// Write a config back as-is (used to unfreeze the clock when live
+    /// seconds stops). An all-zero config clears every override.
+    func writeConfig(_ config: StatusBarConfig) throws {
+        var cfg = config
+        cfg.liveSecondsOn = false
+        try Hotd0g.writeCreating(file, FacetStatusBarOverrideData(cfg.toNative()))
+    }
+
     func restore(log: (String) -> Void) throws {
         // Stock iOS has neither statusBarOverrides nor StatusBarOverrides.archive.
         // Removing both directly avoids writing back a stale/modified backup
@@ -295,6 +328,11 @@ final class StatusBarModel: ObservableObject {
     /// Must stay false after an iOS 27+ restore (respringing causes SpringBoard
     /// to write systemstatusd's cached override back to disk).
     @Published var offerRespring = false
+    @Published var liveLastText = ""
+    @Published var liveWriteCount = 0
+    @Published var liveLastError: String?
+    private var liveTask: Task<Void, Never>?
+    private var silentPlayer: AVAudioPlayer?
 
     private var applied = StatusBarConfig()
 
@@ -334,6 +372,102 @@ final class StatusBarModel: ObservableObject {
             config = saved
             applied = saved
         }
+        // Resume after a respring/relaunch so the experiment survives the
+        // one manual Refresh SpringBoard it needs to get started.
+        if config.liveSecondsOn && !usesArchive {
+            startLiveSeconds()
+        }
+    }
+
+    // MARK: - Live seconds (experimental)
+
+    func setLiveSeconds(_ on: Bool) {
+        if on && usesArchive {
+            offerRespring = false
+            alertMessage = L("Live seconds needs the classic statusBarOverrides file, which iOS 27 no longer reads.")
+            return
+        }
+        config.liveSecondsOn = on
+        applied.liveSecondsOn = on
+        saveConfig(config)
+        if on {
+            startLiveSeconds()
+        } else {
+            stopLiveSeconds()
+        }
+    }
+
+    private func startLiveSeconds() {
+        guard liveTask == nil else { return }
+        liveWriteCount = 0
+        liveLastError = nil
+        startSilentAudio()
+        liveTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let snapshot = self.config
+                let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                    do { return .success(try StatusBarStore.shared.writeLiveSeconds(snapshot)) }
+                    catch { return .failure(error) }
+                }.value
+                if Task.isCancelled { return }
+                switch result {
+                case .success(let text):
+                    self.liveLastText = text
+                    self.liveWriteCount += 1
+                    self.liveLastError = nil
+                case .failure(let error):
+                    self.liveLastError = error.localizedDescription
+                }
+                // Sleep until just past the next whole second.
+                let now = Date().timeIntervalSince1970
+                let delay = 1.0 - now.truncatingRemainder(dividingBy: 1) + 0.02
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+        }
+    }
+
+    private func stopLiveSeconds() {
+        liveTask?.cancel()
+        liveTask = nil
+        silentPlayer?.stop()
+        silentPlayer = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // Unfreeze: write the last applied config back without live seconds
+        // (static clock text if one was applied, otherwise no time override).
+        let restore = applied
+        Task.detached(priority: .userInitiated) {
+            try? StatusBarStore.shared.writeConfig(restore)
+        }
+    }
+
+    /// Silent looping audio so iOS keeps the process (and the per-second
+    /// writes) alive in the background. Mixes with other audio, volume 0.
+    private func startSilentAudio() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, options: [.mixWithOthers])
+        try? session.setActive(true)
+        silentPlayer = try? AVAudioPlayer(data: Self.silentWAV())
+        silentPlayer?.numberOfLoops = -1
+        silentPlayer?.volume = 0
+        silentPlayer?.play()
+    }
+
+    /// 1 second of 8 kHz 16-bit mono silence as a WAV blob.
+    private static func silentWAV() -> Data {
+        let sampleRate = 8000
+        let dataBytes = sampleRate * 2
+        var d = Data()
+        func append(_ s: String) { d.append(s.data(using: .ascii)!) }
+        func append32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func append16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        append("RIFF"); append32(UInt32(36 + dataBytes)); append("WAVE")
+        append("fmt "); append32(16); append16(1); append16(1)
+        append32(UInt32(sampleRate)); append32(UInt32(sampleRate * 2))
+        append16(2); append16(16)
+        append("data"); append32(UInt32(dataBytes))
+        d.append(Data(count: dataBytes))
+        return d
     }
 
     func apply() async {
