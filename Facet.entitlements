@@ -8,5 +8,7 @@
 	                resolveBookmarkData path, which is what WCLab relies on.
 	     Add <key>com.apple.developer.siri</key><true/> here only if the signing
 	     certificate and profile actually carry the entitlement. -->
+	<key>com.apple.UIKit.status-bar-override-allow</key>
+	<true/>
 </dict>
 </plist>
