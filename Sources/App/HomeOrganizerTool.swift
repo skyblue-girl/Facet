@@ -613,7 +613,7 @@ struct HomeOrganizerTool: View {
                         .padding(.trailing, 6)
                 }
             }
-            .facetGlassSurface(cornerRadius: composerExpanded ? 24 : 22, interactive: true)
+            .facetGlassSurface(cornerRadius: composerExpanded ? 24 : 22, interactive: false)
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
