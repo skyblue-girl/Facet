@@ -347,7 +347,8 @@ struct HomeOrganizerTool: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .facetGlassCapsule(interactive: true)
+                    .facetGlassCapsule(interactive: false)
+                .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -585,7 +586,7 @@ struct HomeOrganizerTool: View {
     }
 
     private var bottomInputBar: some View {
-        FacetGlassContainer(spacing: 10) {
+        Group {
             VStack(alignment: .leading, spacing: 10) {
                 if !attachImages.isEmpty {
                     attachmentStrip
@@ -631,7 +632,8 @@ struct HomeOrganizerTool: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .frame(width: 34, height: 34)
-                    .facetGlassCircle(interactive: true)
+                    .facetGlassCircle(interactive: false)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
 
@@ -666,7 +668,8 @@ struct HomeOrganizerTool: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .facetGlassCapsule(interactive: true)
+            .facetGlassCapsule(interactive: false)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -686,7 +689,8 @@ struct HomeOrganizerTool: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Color.white)
                     .frame(width: 40, height: 40)
-                    .facetGlassCircle(interactive: true, tint: .accentColor)
+                    .facetGlassCircle(interactive: false, tint: .accentColor)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L("Stop generating"))
@@ -697,7 +701,8 @@ struct HomeOrganizerTool: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(canSend ? Color.white : Color.secondary)
                     .frame(width: 40, height: 40)
-                    .facetGlassCircle(interactive: true, tint: canSend ? .accentColor : nil)
+                    .facetGlassCircle(interactive: false, tint: canSend ? .accentColor : nil)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
