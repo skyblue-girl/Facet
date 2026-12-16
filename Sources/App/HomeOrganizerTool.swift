@@ -16,6 +16,8 @@ struct HomeOrganizerTool: View {
     @State private var showAPISettings = false
     @State private var showSnapshots = false
     @State private var showModelPicker = false
+    @State private var showExportBundleIDs = false
+    @State private var exportBundleIDText = ""
     @FocusState private var inputFocused: Bool
 
     // Reference images attached to the next message (vision models).
@@ -104,6 +106,13 @@ struct HomeOrganizerTool: View {
 
                     Section {
                         Button {
+                            exportBundleIDs()
+                        } label: {
+                            Label("导出 Bundle ID", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(model.pages.isEmpty)
+
+                        Button {
                             Task { await model.load(force: true) }
                         } label: {
                             Label(L("Reload Home Screen"), systemImage: "arrow.clockwise")
@@ -145,6 +154,11 @@ struct HomeOrganizerTool: View {
                     showAPISettings = true
                 })
                 .environmentObject(model)
+            }
+        )
+        .background(
+            Color.clear.sheet(isPresented: $showExportBundleIDs) {
+                exportBundleIDSheet
             }
         )
         .background(
@@ -735,6 +749,51 @@ struct HomeOrganizerTool: View {
             .padding(.vertical, 2)
         }
         .frame(height: 60)
+    }
+
+    // MARK: Export Bundle IDs
+
+    private func exportBundleIDs() {
+        let indices = model.pages.map(\.index)
+        let apps = (try? HomeOrganizerStore.shared.collectApps(on: indices, includeFolders: true)) ?? []
+        var seen = Set<String>()
+        var lines: [String] = []
+        for app in apps where seen.insert(app.bundleID).inserted {
+            lines.append("\(app.displayName)-\(app.bundleID)")
+        }
+        exportBundleIDText = lines.joined(separator: "\n")
+        showExportBundleIDs = true
+    }
+
+    private var exportBundleIDSheet: some View {
+        NavigationStack {
+            ScrollView {
+                Text(exportBundleIDText.isEmpty ? "没有可导出的应用" : exportBundleIDText)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("导出 Bundle ID")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { showExportBundleIDs = false }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        UIPasteboard.general.string = exportBundleIDText
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel("复制全部")
+                    ShareLink(item: exportBundleIDText) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("分享")
+                }
+            }
+        }
     }
 
     private func send() {
