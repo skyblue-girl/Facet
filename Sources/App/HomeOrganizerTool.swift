@@ -758,7 +758,7 @@ struct HomeOrganizerTool: View {
     private func exportBundleIDs() {
         let apps = (try? HomeOrganizerStore.shared.collectAllApps()) ?? []
         let realNames = IconThemeStore.installedAppNames()
-        let lines = apps.map { "\(realNames[$0.bundleID] ?? $0.displayName)-\($0.bundleID)" }
+        let lines = apps.map { "\(realNames[$0.bundleID] ?? $0.displayName)(\($0.bundleID))" }
         exportPayload = ExportBundleIDPayload(text: lines.joined(separator: "\n"))
     }
 
