@@ -579,6 +579,24 @@ final class IconThemeStore {
         let last = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
         return last
     }
+
+    /// Real localized app names from LaunchServices, keyed by bundle ID.
+    /// Empty when the private API is unavailable; callers fall back to friendlyName.
+    static func installedAppNames() -> [String: String] {
+        guard let wsClass = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type,
+              let ws = wsClass.perform(NSSelectorFromString("defaultWorkspace"))?.takeUnretainedValue() as? NSObject,
+              let apps = ws.perform(NSSelectorFromString("allInstalledApplications"))?.takeUnretainedValue() as? [NSObject]
+        else { return [:] }
+        var map: [String: String] = [:]
+        for app in apps {
+            guard let bid = app.perform(NSSelectorFromString("applicationIdentifier"))?.takeUnretainedValue() as? String
+            else { continue }
+            let name = (app.perform(NSSelectorFromString("localizedName"))?.takeUnretainedValue() as? String)
+                ?? (app.perform(NSSelectorFromString("localizedShortName"))?.takeUnretainedValue() as? String)
+            if let name, !name.isEmpty { map[bid] = name }
+        }
+        return map
+    }
 }
 
 @MainActor
