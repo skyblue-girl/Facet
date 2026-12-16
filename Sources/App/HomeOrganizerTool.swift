@@ -754,13 +754,8 @@ struct HomeOrganizerTool: View {
     // MARK: Export Bundle IDs
 
     private func exportBundleIDs() {
-        let indices = model.pages.map(\.index)
-        let apps = (try? HomeOrganizerStore.shared.collectApps(on: indices, includeFolders: true)) ?? []
-        var seen = Set<String>()
-        var lines: [String] = []
-        for app in apps where seen.insert(app.bundleID).inserted {
-            lines.append("\(app.displayName)-\(app.bundleID)")
-        }
+        let apps = (try? HomeOrganizerStore.shared.collectAllApps()) ?? []
+        let lines = apps.map { "\($0.displayName)-\($0.bundleID)" }
         exportBundleIDText = lines.joined(separator: "\n")
         showExportBundleIDs = true
     }
