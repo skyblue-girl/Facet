@@ -16,8 +16,7 @@ struct HomeOrganizerTool: View {
     @State private var showAPISettings = false
     @State private var showSnapshots = false
     @State private var showModelPicker = false
-    @State private var showExportBundleIDs = false
-    @State private var exportBundleIDText = ""
+    @State private var exportPayload: ExportBundleIDPayload?
     @FocusState private var inputFocused: Bool
 
     // Reference images attached to the next message (vision models).
@@ -157,8 +156,8 @@ struct HomeOrganizerTool: View {
             }
         )
         .background(
-            Color.clear.sheet(isPresented: $showExportBundleIDs) {
-                exportBundleIDSheet
+            Color.clear.sheet(item: $exportPayload) { payload in
+                exportBundleIDSheet(text: payload.text)
             }
         )
         .background(
@@ -758,15 +757,15 @@ struct HomeOrganizerTool: View {
 
     private func exportBundleIDs() {
         let apps = (try? HomeOrganizerStore.shared.collectAllApps()) ?? []
-        let lines = apps.map { "\($0.displayName)-\($0.bundleID)" }
-        exportBundleIDText = lines.joined(separator: "\n")
-        showExportBundleIDs = true
+        let realNames = IconThemeStore.installedAppNames()
+        let lines = apps.map { "\(realNames[$0.bundleID] ?? $0.displayName)-\($0.bundleID)" }
+        exportPayload = ExportBundleIDPayload(text: lines.joined(separator: "\n"))
     }
 
-    private var exportBundleIDSheet: some View {
+    private func exportBundleIDSheet(text: String) -> some View {
         NavigationStack {
             ScrollView {
-                Text(exportBundleIDText.isEmpty ? "没有可导出的应用" : exportBundleIDText)
+                Text(text.isEmpty ? "没有可导出的应用" : text)
                     .font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -776,16 +775,16 @@ struct HomeOrganizerTool: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { showExportBundleIDs = false }
+                    Button("关闭") { exportPayload = nil }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        UIPasteboard.general.string = exportBundleIDText
+                        UIPasteboard.general.string = text
                     } label: {
                         Image(systemName: "doc.on.doc")
                     }
                     .accessibilityLabel("复制全部")
-                    ShareLink(item: exportBundleIDText) {
+                    ShareLink(item: ExportBundleIDPayload.fileURL(for: text)) {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel("分享")
@@ -1613,5 +1612,16 @@ private struct OrganizerPlanPreviewSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct ExportBundleIDPayload: Identifiable {
+    let id = UUID()
+    let text: String
+
+    static func fileURL(for text: String) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("bundle-ids.txt")
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        return url
     }
 }
