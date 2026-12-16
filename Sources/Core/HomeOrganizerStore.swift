@@ -503,6 +503,31 @@ final class HomeOrganizerStore {
         return result
     }
 
+    /// Every app on the Home Screen: all pages (folders expanded) plus the Dock, de-duplicated.
+    func collectAllApps() throws -> [HomeScreenApp] {
+        let (dict, _) = try readIconStateDict()
+        var seen = Set<String>()
+        var result: [HomeScreenApp] = []
+        func add(_ bid: String) {
+            if seen.insert(bid).inserted {
+                result.append(HomeScreenApp(bundleID: bid, displayName: IconThemeStore.friendlyName(for: bid)))
+            }
+        }
+        if let iconLists = dict["iconLists"] as? [[Any]] {
+            for page in iconLists {
+                for item in page {
+                    extractApps(from: item).forEach(add)
+                }
+            }
+        }
+        if let dock = dict["buttonBar"] as? [Any] {
+            for item in dock {
+                extractApps(from: item).forEach(add)
+            }
+        }
+        return result
+    }
+
     /// Builds a previewable plan for local quick actions (Sort A→Z, Sort Z→A, Dissolve Folders) without writing to disk yet.
     func buildQuickPlan(_ action: OrganizerActionKind, descending: Bool, selectedPages: [Int]) throws -> OrganizerPlan {
         let sortedPages = selectedPages.sorted()
