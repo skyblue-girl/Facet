@@ -178,7 +178,10 @@ struct HomeOrganizerTool: View {
                     Button(L("Refresh SpringBoard")) {
                         model.alertMessage = nil
                         model.suggestRespring = false
-                        app.respring()
+                        model.rewriteLastAppliedLayout()
+                        if model.alertMessage == nil {
+                            app.respring()
+                        }
                     }
                     Button(L("Later"), role: .cancel) {
                         model.alertMessage = nil
