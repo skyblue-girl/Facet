@@ -645,8 +645,8 @@ final class HomeOrganizerStore {
         ]
     }
 
-    func applyPlan(_ plan: OrganizerPlan, log: (String) -> Void) throws {
-        guard plan.action != .none else { return }
+    func applyPlan(_ plan: OrganizerPlan, log: (String) -> Void) throws -> Data {
+        guard plan.action != .none else { return Data() }
         let (origDict, raw) = try readIconStateDict()
         guard var iconLists = origDict["iconLists"] as? [[Any]] else {
             throw HomeOrganizerError.io(L("IconState.plist has no pages."))
@@ -724,7 +724,7 @@ final class HomeOrganizerStore {
             }
             newItems += builtFolders + existingFolders + leftover
         case .none:
-            return
+            return Data()
         }
 
         // Pack everything (widgets by their span) into as few pages as fit, then write those pages
@@ -773,8 +773,25 @@ final class HomeOrganizerStore {
         log("wrote IconState.plist (\(encoded.count)B)")
 
         if (try? Hotd0g.readOptional(desiredIconStatePath)) != nil {
-            try? Hotd0g.writeCreating(desiredIconStatePath, encoded)
+            try Hotd0g.writeCreating(desiredIconStatePath, encoded)
             log("synced DesiredIconState.plist")
+        }
+
+        // Verify the write stuck; if SpringBoard already saved its old in-memory
+        // layout back over the file, surface it instead of reporting success.
+        if let readBack = try Hotd0g.readOptional(iconStatePath), readBack != encoded {
+            throw HomeOrganizerError.io(L("Layout write verification failed."))
+        }
+        return encoded
+    }
+
+    /// Re-writes the last applied layout right before a respring, in case SpringBoard
+    /// saved its in-memory (old) layout back over IconState.plist after apply.
+    func rewriteLayout(_ encoded: Data) throws {
+        try ensureAccess()
+        try Hotd0g.writeCreating(iconStatePath, encoded)
+        if (try? Hotd0g.readOptional(desiredIconStatePath)) != nil {
+            try Hotd0g.writeCreating(desiredIconStatePath, encoded)
         }
     }
 
@@ -1220,6 +1237,7 @@ final class HomeOrganizerModel: ObservableObject {
     @Published var log: [String] = []
     @Published var alertMessage: String?
     @Published var suggestRespring = false
+    @Published var lastAppliedLayout: Data?
     @Published var loaded = false
 
     private var streamTask: Task<Result<(String, String?, OrganizerPlan?, [String]), Error>, Never>?
@@ -1319,12 +1337,12 @@ final class HomeOrganizerModel: ObservableObject {
         busy = true
         busyTitle = L("Updating Home Screen…")
         let collector = LineCollector(tag: "organizer")
-        let result: Result<([HomePageSummary], [LayoutSnapshot]), Error> = await Task.detached(priority: .userInitiated) {
+        let result: Result<([HomePageSummary], [LayoutSnapshot], Data), Error> = await Task.detached(priority: .userInitiated) {
             do {
-                try HomeOrganizerStore.shared.applyPlan(plan) { collector.add($0) }
+                let appliedData = try HomeOrganizerStore.shared.applyPlan(plan) { collector.add($0) }
                 let newPages = try HomeOrganizerStore.shared.scanPages()
                 let newSnaps = HomeOrganizerStore.shared.loadSnapshots()
-                return .success((newPages, newSnaps))
+                return .success((newPages, newSnaps, appliedData))
             } catch {
                 collector.add("[Err] \(error.localizedDescription)")
                 return .failure(error)
@@ -1333,7 +1351,8 @@ final class HomeOrganizerModel: ObservableObject {
         busy = false
         log = collector.snapshot
         switch result {
-        case .success(let (newPages, newSnaps)):
+        case .success(let (newPages, newSnaps, appliedData)):
+            if !appliedData.isEmpty { lastAppliedLayout = appliedData }
             withAnimation(.snappy(duration: 0.25)) {
                 pages = newPages
                 snapshots = newSnaps
@@ -1346,6 +1365,15 @@ final class HomeOrganizerModel: ObservableObject {
         case .failure(let err):
             suggestRespring = false
             alertMessage = L("Failed: ") + err.localizedDescription
+        }
+    }
+
+    func rewriteLastAppliedLayout() {
+        guard let data = lastAppliedLayout else { return }
+        do {
+            try HomeOrganizerStore.shared.rewriteLayout(data)
+        } catch {
+            alertMessage = L("Failed: ") + error.localizedDescription
         }
     }
 
